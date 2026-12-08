@@ -1,69 +1,120 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useCallback, useEffect, useState } from "react";
+import * as api from "@/services/api";
 
-export interface Todo {
-  id: string;
-  title: string;
-  done: boolean;
-}
+export type Filter = "all" | "pending" | "completed";
 
 interface TodoContextType {
-  todos: Todo[];
-  addTodo: (title: string) => void;
-  deleteTodo: (id: string) => void;
-  editTodo: (id: string, title: string) => void;
-  toggleDone: (id: string) => void;
+  /** Tareas de la página actual (según filtro) */
+  todos: api.Todo[];
+  /** Página actual (empieza en 1) */
+  currentPage: number;
+  /** Total de páginas según filtro actual */
+  totalPages: number;
+  /** Filtro activo */
+  filter: Filter;
+  /** Cargando… */
+  loading: boolean;
+  /** Total de tareas (sin filtro) */
+  totalCount: number;
+  /** Total de tareas pendientes */
+  pendingCount: number;
+  /** Total de tareas completadas */
+  completedCount: number;
+  setFilter: (filter: Filter) => void;
+  setPage: (page: number) => void;
+  addTodo: (title: string) => Promise<void>;
+  deleteTodo: (id: number) => Promise<void>;
+  editTodo: (id: number, title: string) => Promise<void>;
+  toggleDone: (id: number) => Promise<void>;
 }
 
 const TodoContext = createContext<TodoContextType | undefined>(undefined);
 
 export function TodoProvider({ children }: { children: React.ReactNode }) {
-  const [todos, setTodos] = useState<Todo[]>([]);
+  const [todos, setTodos] = useState<api.Todo[]>([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [completedCount, setCompletedCount] = useState(0);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const stored = localStorage.getItem("todos");
-    if (stored) {
-      try {
-        setTodos(JSON.parse(stored));
-      } catch {
-        // ignore
-      }
+  // ── Cargar tareas + conteos ─────────────────────────────
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [data, countRes, pendingRes, completedRes] = await Promise.all([
+        api.fetchTodos(currentPage, filter),
+        api.fetchCount(filter),
+        api.fetchCount("pending"),
+        api.fetchCount("completed"),
+      ]);
+      setTodos(data);
+      setTotalPages(countRes.pages);
+      setTotalCount(countRes.total);
+      setPendingCount(pendingRes.total);
+      setCompletedCount(completedRes.total);
+    } catch (err) {
+      console.error("Error al cargar datos:", err);
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [currentPage, filter]);
 
   useEffect(() => {
-    localStorage.setItem("todos", JSON.stringify(todos));
-  }, [todos]);
+    loadData();
+  }, [loadData]);
 
-  const addTodo = (title: string) => {
-    const newTodo: Todo = {
-      id: crypto.randomUUID(),
-      title,
-      done: false,
-    };
-    setTodos((prev) => [...prev, newTodo]);
+  // ── Cambiar filtro (resetea página a 1) ─────────────────
+  const handleSetFilter = (newFilter: Filter) => {
+    setFilter(newFilter);
+    setCurrentPage(1);
   };
 
-  const deleteTodo = (id: string) => {
-    setTodos((prev) => prev.filter((t) => t.id !== id));
+  // ── CRUD ────────────────────────────────────────────────
+  const addTodo = async (title: string) => {
+    await api.createTodo(title);
+    await loadData();
   };
 
-  const editTodo = (id: string, title: string) => {
-    setTodos((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, title } : t))
-    );
+  const deleteTodo = async (id: number) => {
+    await api.deleteTodo(id);
+    await loadData();
   };
 
-  const toggleDone = (id: string) => {
-    setTodos((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t))
-    );
+  const editTodo = async (id: number, title: string) => {
+    await api.updateTodo(id, { title });
+    await loadData();
+  };
+
+  const toggleDone = async (id: number) => {
+    const todo = todos.find((t) => t.id === id);
+    if (!todo) return;
+    await api.updateTodo(id, { done: !todo.done });
+    await loadData();
   };
 
   return (
     <TodoContext.Provider
-      value={{ todos, addTodo, deleteTodo, editTodo, toggleDone }}
+      value={{
+        todos,
+        currentPage,
+        totalPages,
+        filter,
+        loading,
+        totalCount,
+        pendingCount,
+        completedCount,
+        setFilter: handleSetFilter,
+        setPage: setCurrentPage,
+        addTodo,
+        deleteTodo,
+        editTodo,
+        toggleDone,
+      }}
     >
       {children}
     </TodoContext.Provider>

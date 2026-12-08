@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Todo, useTodos } from "@/context/TodoContext";
+import { Todo } from "@/services/api";
+import { useTodos } from "@/context/TodoContext";
 
 interface TodoItemProps {
   todo: Todo;

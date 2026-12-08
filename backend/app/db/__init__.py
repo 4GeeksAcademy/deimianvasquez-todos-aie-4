@@ -5,9 +5,9 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase
 
-# URL de conexión a SQLite (archivo local)
-# sqlite+aiosqlite:///nombre.db crea el archivo en la raíz del proyecto
-DATABASE_URL = "sqlite+aiosqlite:///./todos.db"
+# URL de conexión a SQLite (archivo local en data/)
+# La ruta es relativa a donde se ejecuta el servidor (backend/)
+DATABASE_URL = "sqlite+aiosqlite:///./data/todos.db"
 
 # Motor asíncrono: maneja la comunicación con la DB
 engine = create_async_engine(DATABASE_URL, echo=False)

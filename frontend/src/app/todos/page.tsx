@@ -1,11 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useTodos } from "@/context/TodoContext";
+import { useTodos, Filter } from "@/context/TodoContext";
 import TodoForm from "@/components/TodoForm";
 import TodoItem from "@/components/TodoItem";
-
-const ITEMS_PER_PAGE = 20;
 
 function Pagination({
   currentPage,
@@ -22,17 +19,17 @@ function Pagination({
     <div className="mt-3 flex items-center justify-center gap-2">
       <button
         onClick={() => onPageChange(currentPage - 1)}
-        disabled={currentPage === 0}
+        disabled={currentPage === 1}
         className="rounded-lg px-3 py-1.5 text-xs font-semibold text-gray-400 transition-all hover:bg-white/50 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-300"
       >
         ← Anterior
       </button>
       <span className="text-xs font-medium text-gray-400 dark:text-gray-500">
-        {currentPage + 1} / {totalPages}
+        {currentPage} / {totalPages}
       </span>
       <button
         onClick={() => onPageChange(currentPage + 1)}
-        disabled={currentPage >= totalPages - 1}
+        disabled={currentPage >= totalPages}
         className="rounded-lg px-3 py-1.5 text-xs font-semibold text-gray-400 transition-all hover:bg-white/50 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-300"
       >
         Siguiente →
@@ -41,8 +38,6 @@ function Pagination({
   );
 }
 
-type Filter = "all" | "pending" | "completed";
-
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "Todas" },
   { key: "pending", label: "Pendientes" },
@@ -50,36 +45,19 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 export default function TodosPage() {
-  const { todos, addTodo } = useTodos();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [pendingPage, setPendingPage] = useState(0);
-  const [completedPage, setCompletedPage] = useState(0);
-
-  const pending = todos.filter((t) => !t.done);
-  const completed = todos.filter((t) => t.done);
-
-  const filteredTodos =
-    filter === "all" ? todos : filter === "pending" ? pending : completed;
-
-  const totalPages = Math.ceil(filteredTodos.length / ITEMS_PER_PAGE);
-  const [page, setPage] = useState(0);
-
-  const currentSlice = filteredTodos.slice(
-    page * ITEMS_PER_PAGE,
-    (page + 1) * ITEMS_PER_PAGE
-  );
-
-  // Reiniciar página si la actual ya no existe (ej. al eliminar)
-  useEffect(() => {
-    if (page >= totalPages && totalPages > 0) {
-      setPage(totalPages - 1);
-    }
-  }, [filteredTodos.length, page, totalPages]);
-
-  // Reiniciar página al cambiar filtro
-  useEffect(() => {
-    setPage(0);
-  }, [filter]);
+  const {
+    todos,
+    currentPage,
+    totalPages,
+    filter,
+    loading,
+    totalCount,
+    pendingCount,
+    completedCount,
+    setFilter,
+    setPage,
+    addTodo,
+  } = useTodos();
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 py-8">
@@ -90,16 +68,16 @@ export default function TodosPage() {
             Mis tareas
           </h1>
           <p className="mt-0.5 text-sm text-gray-400 dark:text-gray-500">
-            {todos.length === 0
+            {totalCount === 0
               ? "Aún no tienes tareas. ¡Agrega una!"
-              : `${pending.length} pendiente${pending.length !== 1 ? "s" : ""} · ${completed.length} completada${completed.length !== 1 ? "s" : ""}`}
+              : `${pendingCount} pendiente${pendingCount !== 1 ? "s" : ""} · ${completedCount} completada${completedCount !== 1 ? "s" : ""}`}
           </p>
         </div>
 
         {/* Contador decorativo */}
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/60 shadow-sm backdrop-blur-sm dark:bg-white/5">
           <span className="text-2xl font-black text-gray-700 dark:text-gray-200">
-            {todos.length}
+            {totalCount}
           </span>
         </div>
       </div>
@@ -129,23 +107,27 @@ export default function TodosPage() {
         ))}
       </div>
 
-      {/* Lista de tareas filtradas */}
-      {filteredTodos.length > 0 ? (
+      {/* Lista de tareas */}
+      {loading ? (
+        <div className="mt-8 flex flex-1 items-center justify-center">
+          <p className="text-sm text-gray-400 dark:text-gray-500">Cargando…</p>
+        </div>
+      ) : todos.length > 0 ? (
         <section>
           <h2 className="mb-3 text-sm font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
             {filter === "all"
-              ? `Todas (${todos.length})`
+              ? `Todas (${totalCount})`
               : filter === "pending"
-              ? `Pendientes (${pending.length})`
-              : `Completadas (${completed.length})`}
+              ? `Pendientes (${pendingCount})`
+              : `Completadas (${completedCount})`}
           </h2>
           <div className="flex flex-col gap-3">
-            {currentSlice.map((todo) => (
+            {todos.map((todo) => (
               <TodoItem key={todo.id} todo={todo} />
             ))}
           </div>
           <Pagination
-            currentPage={page}
+            currentPage={currentPage}
             totalPages={totalPages}
             onPageChange={setPage}
           />

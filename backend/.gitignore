@@ -3,6 +3,7 @@
 
 # Base de datos (se crea al ejecutar)
 *.db
+*.db-journal
 
 # Caché de Python
 __pycache__/
