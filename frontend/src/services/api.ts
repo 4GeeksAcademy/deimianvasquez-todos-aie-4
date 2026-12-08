@@ -62,3 +62,8 @@ export async function deleteTodo(id: number): Promise<void> {
   });
   if (!res.ok) throw new Error("Error al eliminar tarea");
 }
+
+// ─── EXPORTAR CSV ─────────────────────────────────────────
+export function getExportCsvUrl(status: string): string {
+  return `${API_URL}/todos/export/csv?status=${status}`;
+}
