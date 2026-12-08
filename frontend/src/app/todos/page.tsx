@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { useTodos, Filter } from "@/context/TodoContext";
 import TodoForm from "@/components/TodoForm";
 import TodoItem from "@/components/TodoItem";
+import { getExportCsvUrl } from "@/services/api";
 
 function Pagination({
   currentPage,
@@ -45,6 +47,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 export default function TodosPage() {
+  const [exporting, setExporting] = useState(false);
   const {
     todos,
     currentPage,
@@ -58,6 +61,27 @@ export default function TodosPage() {
     setPage,
     addTodo,
   } = useTodos();
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch(getExportCsvUrl(filter));
+      if (!res.ok) throw new Error("Error al exportar");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `tareas_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 py-8">
@@ -105,6 +129,35 @@ export default function TodosPage() {
             {label}
           </button>
         ))}
+      </div>
+
+      {/* Botón exportar CSV */}
+      <div className="mb-6 flex justify-end">
+        <button
+          onClick={handleExport}
+          disabled={exporting}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold uppercase tracking-wider shadow-sm transition-all ${
+            exporting
+              ? "cursor-wait bg-gray-200 text-gray-300 dark:bg-gray-700 dark:text-gray-600"
+              : "bg-white/50 text-gray-400 hover:bg-emerald-50 hover:text-emerald-600 dark:bg-white/5 dark:text-gray-500 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-400"
+          }`}
+        >
+          {exporting ? (
+            <>
+              <svg className="h-4 w-4 animate-spin" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182" />
+              </svg>
+              Exportando…
+            </>
+          ) : (
+            <>
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+              </svg>
+              Exportar CSV
+            </>
+          )}
+        </button>
       </div>
 
       {/* Lista de tareas */}

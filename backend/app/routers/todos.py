@@ -1,6 +1,9 @@
 from datetime import datetime, timezone
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +14,53 @@ from app.db.schemas import TodoCreate, TodoResponse, TodoUpdate
 router = APIRouter(prefix="/todos", tags=["todos"])
 
 ITEMS_PER_PAGE = 20
+
+
+# ─── EXPORTAR CSV (antes de /{todo_id} para evitar conflicto) ──
+@router.get("/export/csv")
+async def export_csv(
+    status: str = Query("all", pattern="^(all|pending|completed)$"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Descarga todas las tareas como CSV (filtradas por status)."""
+    query = select(Todo).order_by(Todo.created_at.desc())
+
+    if status == "pending":
+        query = query.where(Todo.done == False)  # noqa: E712
+    elif status == "completed":
+        query = query.where(Todo.done == True)  # noqa: E712
+
+    result = await db.execute(query)
+    todos = result.scalars().all()
+
+    # Simular retardo de 4 segundos para demo de segundo plano
+    await asyncio.sleep(7)
+
+    import io
+    import csv
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["id", "title", "done", "created_at", "updated_at"])
+
+    for t in todos:
+        writer.writerow([
+            t.id,
+            t.title,
+            "Si" if t.done else "No",
+            t.created_at.isoformat(),
+            t.updated_at.isoformat(),
+        ])
+
+    output.seek(0)
+
+    filename = f"tareas_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv"
+
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ─── LISTAR (con paginación y filtro por status) ──────────
