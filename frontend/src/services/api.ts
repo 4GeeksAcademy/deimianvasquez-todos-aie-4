@@ -67,3 +67,27 @@ export async function deleteTodo(id: number): Promise<void> {
 export function getExportCsvUrl(status: string): string {
   return `${API_URL}/todos/export/csv?status=${status}`;
 }
+
+export interface ExportJob {
+  jobId: string;
+  status: "queued" | "running" | "completed" | "failed";
+  created_at?: string;
+  finished_at?: string | null;
+  error?: string | null;
+}
+
+export async function startExportJob(): Promise<ExportJob> {
+  const res = await fetch(`${API_URL}/todos/export-async`, { method: "POST" });
+  if (!res.ok) throw new Error("No se pudo iniciar la exportación");
+  return res.json();
+}
+
+export async function fetchExportJob(jobId: string): Promise<ExportJob> {
+  const res = await fetch(`${API_URL}/todos/jobs/${encodeURIComponent(jobId)}`);
+  if (!res.ok) throw new Error("No se pudo consultar la exportación");
+  return res.json();
+}
+
+export function getExportJobDownloadUrl(jobId: string): string {
+  return `${API_URL}/todos/jobs/${encodeURIComponent(jobId)}/download`;
+}

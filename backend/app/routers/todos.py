@@ -1,19 +1,107 @@
 from datetime import datetime, timezone
 
 import asyncio
+import csv
+import json
+import logging
+import tempfile
+from pathlib import Path
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db import get_db
+from app.db import async_session, get_db
 from app.db.models import Todo
 from app.db.schemas import TodoCreate, TodoResponse, TodoUpdate
 
 router = APIRouter(prefix="/todos", tags=["todos"])
 
 ITEMS_PER_PAGE = 20
+export_jobs = {}
+logger = logging.getLogger("uvicorn.error")
+
+
+def write_export_csv(job_id: str, rows: list[tuple]) -> str:
+    path = Path(tempfile.gettempdir()) / f"tareas_{job_id}.csv"
+    with path.open("w", encoding="utf-8", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["id", "title", "done", "created_at", "updated_at"])
+        writer.writerows(rows)
+    return str(path)
+
+
+async def run_export_job(job_id: str):
+    job = export_jobs[job_id]
+    job["status"] = "running"
+    logger.info(json.dumps({
+        "job": "export_csv", "job_id": job_id, "status": "running",
+        "started_at": datetime.now(timezone.utc).isoformat(),
+    }))
+
+    try:
+        await asyncio.sleep(10)
+        async with async_session() as db:
+            result = await db.execute(select(Todo).order_by(Todo.created_at.desc()))
+            rows = [
+                (todo.id, todo.title, "Si" if todo.done else "No",
+                 todo.created_at.isoformat(), todo.updated_at.isoformat())
+                for todo in result.scalars().all()
+            ]
+        job["file_path"] = await asyncio.to_thread(write_export_csv, job_id, rows)
+        job["status"] = "completed"
+    except Exception as exc:
+        job["error"] = str(exc)
+        job["status"] = "failed"
+    finally:
+        job["finished_at"] = datetime.now(timezone.utc).isoformat()
+        logger.info(json.dumps({
+            "job": "export_csv", "job_id": job_id, "status": job["status"],
+            "finished_at": job["finished_at"],
+        }))
+
+
+@router.post("/export-async", status_code=202)
+async def start_export(background_tasks: BackgroundTasks):
+    job_id = str(uuid4())
+    export_jobs[job_id] = {
+        "id": job_id,
+        "status": "queued",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "finished_at": None,
+        "file_path": None,
+        "error": None,
+    }
+    background_tasks.add_task(run_export_job, job_id)
+    return {"jobId": job_id, "status": "queued"}
+
+
+@router.get("/jobs/{job_id}")
+async def get_export_job(job_id: str):
+    job = export_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Trabajo no encontrado")
+    return {
+        "jobId": job_id,
+        "status": job["status"],
+        "created_at": job["created_at"],
+        "finished_at": job["finished_at"],
+        "error": job["error"],
+    }
+
+
+@router.get("/jobs/{job_id}/download")
+async def download_export_job(job_id: str):
+    job = export_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Trabajo no encontrado")
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="El archivo todavía no está disponible")
+    if not Path(job["file_path"]).is_file():
+        raise HTTPException(status_code=404, detail="Archivo de exportación no encontrado")
+    return FileResponse(job["file_path"], media_type="text/csv", filename="tareas.csv")
 
 
 # ─── EXPORTAR CSV (antes de /{todo_id} para evitar conflicto) ──
@@ -33,8 +121,8 @@ async def export_csv(
     result = await db.execute(query)
     todos = result.scalars().all()
 
-    # Simular retardo de 4 segundos para demo de segundo plano
-    await asyncio.sleep(7)
+    # Demo: comparar la espera de esta descarga con el polling del trabajo en segundo plano.
+    await asyncio.sleep(10)
 
     import io
     import csv
@@ -162,3 +250,6 @@ async def delete_todo(todo_id: int, db: AsyncSession = Depends(get_db)):
 
     await db.delete(todo)
     await db.commit()
+
+
+

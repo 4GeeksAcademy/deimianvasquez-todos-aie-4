@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTodos, Filter } from "@/context/TodoContext";
 import TodoForm from "@/components/TodoForm";
 import TodoItem from "@/components/TodoItem";
-import { getExportCsvUrl } from "@/services/api";
+import { ExportJob, fetchExportJob, getExportCsvUrl, getExportJobDownloadUrl, startExportJob } from "@/services/api";
 
 function Pagination({
   currentPage,
@@ -48,6 +48,10 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 export default function TodosPage() {
   const [exporting, setExporting] = useState(false);
+  const [exportJob, setExportJob] = useState<ExportJob | null>(null);
+  const [startingExport, setStartingExport] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const jobId = exportJob?.jobId;
   const {
     todos,
     currentPage,
@@ -61,6 +65,47 @@ export default function TodosPage() {
     setPage,
     addTodo,
   } = useTodos();
+
+  useEffect(() => {
+    if (!jobId) return;
+
+    let active = true;
+    let timer: number;
+
+    const poll = async () => {
+      try {
+        const job = await fetchExportJob(jobId);
+        if (!active) return;
+        setExportJob(job);
+        if (job.status === "queued" || job.status === "running") {
+          timer = window.setTimeout(poll, 1500);
+        }
+      } catch (error) {
+        if (!active) return;
+        setExportError(error instanceof Error ? error.message : "Error al consultar la exportación");
+        setExportJob((job) => job ? { ...job, status: "failed" } : job);
+      }
+    };
+
+    timer = window.setTimeout(poll, 1500);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [jobId]);
+
+  const handleBackgroundExport = async () => {
+    setStartingExport(true);
+    setExportError(null);
+    setExportJob(null);
+    try {
+      setExportJob(await startExportJob());
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Error al iniciar la exportación");
+    } finally {
+      setStartingExport(false);
+    }
+  };
 
   const handleExport = async () => {
     setExporting(true);
@@ -132,7 +177,7 @@ export default function TodosPage() {
       </div>
 
       {/* Botón exportar CSV */}
-      <div className="mb-6 flex justify-end">
+      <div className="mb-6 flex flex-wrap items-center justify-end gap-2">
         <button
           onClick={handleExport}
           disabled={exporting}
@@ -158,6 +203,25 @@ export default function TodosPage() {
             </>
           )}
         </button>
+        <button
+          onClick={handleBackgroundExport}
+          disabled={startingExport || exportJob?.status === "queued" || exportJob?.status === "running"}
+          className="inline-flex items-center gap-2 rounded-xl bg-white/50 px-4 py-2 text-xs font-bold uppercase tracking-wider text-gray-400 shadow-sm transition-all hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-wait disabled:opacity-50 dark:bg-white/5 dark:text-gray-500 dark:hover:bg-emerald-900/30 dark:hover:text-emerald-400"
+        >
+          Exportar en segundo plano
+        </button>
+        <div className="w-full text-right text-sm text-gray-500 dark:text-gray-400" role="status" aria-live="polite">
+          {startingExport && "Iniciando exportación..."}
+          {exportJob?.status === "queued" && "Exportación en cola"}
+          {exportJob?.status === "running" && "Exportación en curso"}
+          {exportJob?.status === "completed" && (
+            <a className="font-semibold text-emerald-600 underline dark:text-emerald-400" href={getExportJobDownloadUrl(exportJob.jobId)}>
+              Descargar CSV
+            </a>
+          )}
+          {exportJob?.status === "failed" && (exportError || exportJob.error || "La exportación ha fallado")}
+          {!exportJob && exportError}
+        </div>
       </div>
 
       {/* Lista de tareas */}
